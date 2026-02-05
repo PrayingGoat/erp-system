@@ -1,0 +1,34 @@
+    /**
+     * Cancel Sales Order and release stock reservations
+     */
+    async cancel(req, res) {
+        try {
+            const StockReservationService = require('../services/StockReservationService');
+            const order = await SalesOrder.findByPk(req.params.id);
+
+            if (!order) {
+                return res.status(404).json({ success: false, message: 'Commande introuvable' });
+            }
+
+            if (order.status === 'cancelled') {
+                return res.status(400).json({ success: false, message: 'Commande déjà annulée' });
+            }
+
+            // Release stock reservations
+            await StockReservationService.releaseReservations(order.id);
+
+            // Update status
+            await order.update({ status: 'cancelled' });
+
+            logger.info(`Sales Order Cancelled: ${order.code} - Stock released`);
+
+            res.json({
+                success: true,
+                message: 'Commande annulée et stock libéré',
+                data: order
+            });
+        } catch (error) {
+            logger.error('Cancel order error:', error);
+            res.status(500).json({ success: false, message: error.message });
+        }
+    }

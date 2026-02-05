@@ -1,0 +1,52 @@
+    /**
+     * Approve exceptional discount (above ceiling)
+     */
+    async approveDiscount(req, res) {
+        try {
+            const { justification } = req.body;
+            const DiscountService = require('../services/DiscountService');
+
+            if (!justification || justification.trim().length === 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Justification obligatoire pour approuver une remise exceptionnelle'
+                });
+            }
+
+            // Approve discount
+            const order = await DiscountService.approveExceptionalDiscount(
+                req.params.id,
+                req.user.id,
+                justification
+            );
+
+            // Reserve stock now that discount is approved
+            const StockReservationService = require('../services/StockReservationService');
+            const orderWithLines = await SalesOrder.findByPk(order.id, {
+                include: [{ model: SalesOrderLine, as: 'lines' }]
+            });
+
+            const reservationLines = orderWithLines.lines.map(line => ({
+                articleId: line.articleId,
+                quantity: line.quantity,
+                warehouseId: orderWithLines.warehouseId
+            }));
+
+            await StockReservationService.reserveForSalesOrder(order.id, reservationLines);
+
+            // Update status
+            await order.update({ status: 'confirmed' });
+
+            logger.info(`Discount approved for order ${order.code} by ${req.user.email}`);
+
+            res.json({
+                success: true,
+                message: 'Remise approuvée et commande confirmée',
+                data: order
+            });
+
+        } catch (error) {
+            logger.error('Error approving discount:', error);
+            res.status(400).json({ success: false, message: error.message });
+        }
+    }
